@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Study Studio — Single-Page App</title>
+  <style>
+    :root { --bg: #0f172a; --panel: #1e293b; --card: #273549; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --err: #ef4444; --border: #334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+    h1 { margin: 0; font-size: 1.15rem; color: var(--accent); }
+    .api-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    input, textarea, select, button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+    button { background: var(--accent); color: #0f172a; font-weight: 600; cursor: pointer; border: none; }
+    button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 10px 0 4px; }
+    textarea { width: 100%; min-height: 130px; resize: vertical; }
+    input[type="text"], input[type="password"], input[type="file"] { width: 100%; }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab { background: var(--card); color: var(--muted); border: 1px solid var(--border); }
+    .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .flashcard { cursor: pointer; min-height: 110px; display: flex; flex-direction: column; justify-content: center; }
+    .badge { display: inline-block; font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--accent); margin-bottom: 6px; }
+    .opt { display: block; width: 100%; text-align: left; margin: 6px 0; background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+    .opt.correct { border-color: var(--ok); background: rgba(34,197,94,0.15); }
+    .opt.wrong { border-color: var(--err); background: rgba(239,68,68,0.15); }
+    .chat-log { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+    .msg { padding: 10px 12px; border-radius: 10px; max-width: 85%; white-space: pre-wrap; }
+    .msg.user { background: var(--accent); color: #0f172a; align-self: flex-end; font-weight: 500; }
+    .msg.ai { background: var(--card); border: 1px solid var(--border); align-self: flex-start; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI Study Studio</h1>
+    <div class="api-bar">
+      <input id="apiKey" type="password" placeholder="Gemini API Key (optional for Demo)" style="width:240px;" />
+      <button class="secondary" onclick="toggleDemo()">Mode: <span id="modeLabel">Demo</span></button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel">
+      <h2 style="margin:0 0 8px; font-size:1rem;">1. Add Study Material</h2>
+      <label>YouTube Video Link</label>
+      <input id="ytUrl" type="text" placeholder="https://www.youtube.com/watch?v=..." />
+
+      <label>Upload Document (.pdf, .ppt, .pptx, .doc, .docx, .txt)</label>
+      <input id="fileInput" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,.md" onchange="handleFile(event)" />
+      <div id="fileStatus" class="muted" style="margin-top:4px;"></div>
+
+      <label>Or Paste Study Notes / Transcript</label>
+      <textarea id="sourceText" placeholder="Paste lecture notes, article text, or video transcript here..."></textarea>
+
+      <div style="margin-top:12px; display:flex; gap:8px;">
+        <button id="genBtn" style="flex:1;" onclick="generateAll()">Generate Study Kit</button>
+        <button class="secondary" onclick="loadSample()">Sample</button>
+      </div>
+      <div id="status" class="muted" style="margin-top:8px;"></div>
+    </section>
+
+    <section class="panel">
+      <div class="tabs">
+        <button class="tab active" data-tab="notes" onclick="switchTab('notes')">Notes</button>
+        <button class="tab" data-tab="flashcards" onclick="switchTab('flashcards')">Flashcards</button>
+        <button class="tab" data-tab="quiz" onclick="switchTab('quiz')">MCQ Quiz</button>
+        <button class="tab" data-tab="chat" onclick="switchTab('chat')">AI Chat</button>
+      </div>
+      <div id="output"><p class="muted">Provide study content on the left and click <strong>Generate Study Kit</strong>.</p></div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      demo: true,
+      tab: 'notes',
+      context: '',
+      notes: '',
+      flashcards: [],
+      quiz: [],
+      flipped: {},
+      selectedAns: {},
+      chat: [{ role: 'ai', text: 'Ask any question based strictly on your uploaded or pasted study material.' }]
+    };
+
+    function toggleDemo() {
+      state.demo = !state.demo;
+      document.getElementById('modeLabel').textContent = state.demo ? 'Demo' : 'Gemini API';
+    }
+
+    function loadSample() {
+      document.getElementById('ytUrl').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+      document.getElementById('sourceText').value =
+        'Photosynthesis converts light energy into chemical energy stored in glucose. ' +
+        'It occurs in chloroplasts, specifically using chlorophyll in thylakoid membranes during light-dependent reactions to produce ATP and NADPH. ' +
+        'The Calvin cycle takes place in the stroma and uses ATP, NADPH, and carbon dioxide to synthesize glucose.';
+    }
+
+    async function handleFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const status = document.getElementById('fileStatus');
+      if (file.type.startsWith('text/') || /\.(txt|md)$/i.test(file.name)) {
+        const txt = await file.text();
+        document.getElementById('sourceText').value = txt;
+        status.textContent = `Loaded ${file.name} (${txt.length} chars).`;
+      } else {
+        // Binary PDF/PPT/DOCX parsing in pure browser requires pdf.js / mammoth / server parser
+        const placeholder = `[Uploaded file: ${file.name} (${Math.round(file.size/1024)} KB). Attach backend/PDF/DOCX extractor or paste text below for full extraction.]`;
+        document.getElementById('sourceText').value =
+          (document.getElementById('sourceText').value + '\n' + placeholder).trim();
+        status.textContent = `Attached ${file.name} reference (add text or backend parser for binary formats).`; } }  function switchTab(tab) { state.tab = tab; document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab)); renderTab(); }  async function callGemini(prompt, expectJson = false) { const key = document.getElementById('apiKey').value.trim(); if (!key) throw new Error('Enter a Gemini API key or switch to Demo mode.'); const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+      const body = {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: expectJson ? { responseMimeType: 'application/json' } : {}
+      };
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`API error ${res.status}`);
+      const data = await res.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+
+    async function generateAll() {
+      const yt = document.getElementById('ytUrl').value.trim();
+      const raw = document.getElementById('sourceText').value.trim();
+      if (!raw && !yt) {
+        document.getElementById('status').textContent = 'Please enter a YouTube link or study text first.';
+        return;
+      }
+      state.context = [yt ? `YouTube URL: ${yt}` : '', raw].filter(Boolean).join('\n\n');
+      const btn = document.getElementById('genBtn');
+      const status = document.getElementById('status');
+      btn.disabled = true;
+      status.textContent = 'Generating notes, flashcards, and quiz...';
+
+      try {
+        if (state.demo || !document.getElementById('apiKey').value.trim()) {
+          const snippet = (raw || `Topic from ${yt}`).slice(0, 260);
+          state.notes =
+            `### Core Summary\n${snippet}\n\n` +
+            `### Key Takeaways\n- Break complex mechanisms into inputs, location, and outputs.\n- Test recall actively using flashcards before taking multiple-choice checks.\n- Verify edge cases directly against the source material.`;
+          state.flashcards = [
+            { front: 'What is the primary goal of the study material?', back: 'Understand core mechanisms, key terms, and relationships concisely.' },
+            { front: 'Where do the main processes described occur?', back: 'Check the specific structures or stages highlighted in the source text.' },
+            { front: 'How should you use active recall?', back: 'Answer each prompt from memory before revealing the back of the card.' }
+          ];
+          state.quiz = [
+            {
+              q: 'Which study strategy best reinforces retention after reading structured notes?',
+              options: ['Passive re-reading only', 'Active recall with flashcards and practice MCQs', 'Highlighting every sentence', 'Skipping review until exam day'],
+              answer: 1,
+              explanation: 'Active retrieval strengthens memory traces far more effectively than passive re-reading.'
+            },
+            {
+              q: 'What should you do when answering questions in AI Chat?',
+              options: ['Rely on outside guessing', 'Ground answers in the provided study material', 'Ignore source definitions', 'Memorize without understanding'],
+              answer: 1,
+              explanation: 'Grounding responses in your provided material keeps answers accurate and aligned with your course.'
+            }
+          ];
+        } else {
+          state.notes = await callGemini(
+            `Create clear, structured study notes with headings and bullet points from this material:\n\n${state.context}`
+          );
+          const fcRaw = await callGemini(
+            `Create 5 revision flashcards as a JSON array of objects with keys "front" and "back" from:\n\n${state.context}`,
+            true
+          );
+          state.flashcards = JSON.parse(fcRaw);
+          const qRaw = await callGemini(
+            `Create 4 MCQ questions as a JSON array of objects with keys "q", "options" (array of 4 strings), "answer" (0-based index), and "explanation" from:\n\n${state.context}`, true ); state.quiz = JSON.parse(qRaw); } state.flipped = {}; state.selectedAns = {}; status.textContent = 'Study kit ready!'; renderTab(); } catch (err) { status.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderTab() {
+      const out = document.getElementById('output');
+      if (!state.context && state.tab !== 'chat') {
+        out.innerHTML = '<p class="muted">No material generated yet.</p>';
+        return;
+      }
+
+      if (state.tab === 'notes') {
+        const html = state.notes
+          .replace(/^### (.*$)/gm, '<h3>$1</h3>')
+          .replace(/^- (.*$)/gm, '<li>$1</li>')
+          .replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>')
+          .replace(/\n\n/g, '<br/><br/>');
+        out.innerHTML = `<div class="card">${html}</div>`;
+      }
+
+      if (state.tab === 'flashcards') {
+        out.innerHTML = state.flashcards.map((c, i) => `
+          <div class="card flashcard" onclick="flipCard(${i})">
+            <span class="badge">${state.flipped[i] ? 'Answer (click to flip)' : 'Question (click to flip)'}</span>
+            <div><strong>${state.flipped[i] ? c.back : c.front}</strong></div>
+          </div>
+        `).join('');
+      }
+
+      if (state.tab === 'quiz') {
+        out.innerHTML = state.quiz.map((item, qi) => {
+          const chosen = state.selectedAns[qi];
+          return `
+            <div class="card">
+              <span class="badge">Question ${qi + 1}</span>
+              <div><strong>${item.q}</strong></div>
+              <div style="margin-top:8px;">
+                ${item.options.map((opt, oi) => {
+                  let cls = 'opt';
+                  if (chosen !== undefined) {
+                    if (oi === item.answer) cls += ' correct';
+                    else if (oi === chosen) cls += ' wrong';
+                  }
+                  return `<button class="${cls}" onclick="pickAns(${qi}, ${oi})">${opt}</button>`;
+                }).join('')}
+              </div>
+              ${chosen !== undefined ? `<p class="muted" style="margin-top:8px;"><strong>Explanation:</strong> ${item.explanation}</p>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      if (state.tab === 'chat') {
+        out.innerHTML = `
+          <div class="chat-log" id="chatLog">
+            ${state.chat.map(m => `<div class="msg ${m.role}">${m.text}</div>`).join('')}
+          </div>
+          <div style="display:flex; gap:8px;">
+            <input id="chatInput" type="text" placeholder="Ask about your study material..." onkeydown="if(event.key==='Enter') sendChat()" />
+            <button onclick="sendChat()">Send</button>
+          </div>
+        `;
+      }
+    }
+
+    function flipCard(i) { state.flipped[i] = !state.flipped[i]; renderTab(); }
+    function pickAns(qi, oi) { state.selectedAns[qi] = oi; renderTab(); }
+
+    async function sendChat() {
+      const inp = document.getElementById('chatInput');
+      const q = inp.value.trim();
+      if (!q) return;
+      state.chat.push({ role: 'user', text: q });
+      inp.value = '';
+      renderTab();
+
+      let reply = '';
+      if (state.demo || !document.getElementById('apiKey').value.trim()) {
+        const ctxPreview = state.context ? state.context.slice(0, 220) : 'No study material loaded yet.';
+        reply = `Based on your
